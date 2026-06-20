@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>AI Resume Analyzer</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+    background: #0f1117;
+    color: #e6e6e6;
+    margin: 0;
+    padding: 40px 20px;
+  }
+  .container { max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 24px; margin-bottom: 4px; }
+  p.subtitle { color: #9aa0ab; margin-top: 0; margin-bottom: 28px; }
+  .card {
+    background: #171a23;
+    border: 1px solid #262b38;
+    border-radius: 12px;
+    padding: 24px;
+    margin-bottom: 20px;
+  }
+  label { display: block; font-size: 14px; margin-bottom: 8px; color: #c7cad1; }
+  textarea, input[type="file"] {
+    width: 100%;
+    background: #0f1117;
+    border: 1px solid #2a2f3d;
+    border-radius: 8px;
+    color: #e6e6e6;
+    padding: 12px;
+    font-size: 14px;
+    font-family: inherit;
+  }
+  textarea { min-height: 140px; resize: vertical; margin-bottom: 16px; }
+  input[type="file"] { padding: 10px; margin-bottom: 16px; }
+  button {
+    background: #5b8cff;
+    color: white;
+    border: none;
+    border-radius: 8px;
+    padding: 12px 20px;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+    width: 100%;
+  }
+  button:disabled { background: #3a4257; cursor: not-allowed; }
+  #result { display: none; }
+  .score {
+    font-size: 42px;
+    font-weight: 700;
+    color: #5b8cff;
+  }
+  .tag {
+    display: inline-block;
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 13px;
+    margin: 4px 4px 0 0;
+  }
+  .tag.matched { background: #1d3a2a; color: #6fd49a; }
+  .tag.missing { background: #3a1d22; color: #f08a8a; }
+  ul { padding-left: 20px; }
+  li { margin-bottom: 6px; line-height: 1.4; }
+  .error { color: #f08a8a; margin-top: 10px; }
+  h3 { margin-top: 0; font-size: 15px; color: #9aa0ab; text-transform: uppercase; letter-spacing: 0.5px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>AI Resume Analyzer</h1>
+  <p class="subtitle">Upload your resume and a job description to get a match score and tailored suggestions.</p>
+
+  <div class="card">
+    <label for="resume">Resume (PDF)</label>
+    <input type="file" id="resume" accept="application/pdf" />
+
+    <label for="jd">Job Description</label>
+    <textarea id="jd" placeholder="Paste the job description here..."></textarea>
+
+    <button id="submitBtn">Analyze Resume</button>
+    <div class="error" id="error"></div>
+  </div>
+
+  <div class="card" id="result">
+    <div class="score" id="scoreVal"></div>
+    <p id="summaryText" style="color:#c7cad1;"></p>
+
+    <h3>Matched Keywords</h3>
+    <div id="matchedKeywords"></div>
+
+    <h3 style="margin-top:18px;">Missing Keywords</h3>
+    <div id="missingKeywords"></div>
+
+    <h3 style="margin-top:18px;">Strengths</h3>
+    <ul id="strengthsList"></ul>
+
+    <h3>Suggestions</h3>
+    <ul id="suggestionsList"></ul>
+
+    <h3 id="atsHeader" style="display:none;">ATS / Formatting Issues</h3>
+    <ul id="atsList"></ul>
+  </div>
+</div>
+
+<script>
+  const API_URL = "http://localhost:5000/api/analyze";
+
+  const submitBtn = document.getElementById("submitBtn");
+  const errorDiv = document.getElementById("error");
+  const resultDiv = document.getElementById("result");
+
+  submitBtn.addEventListener("click", async () => {
+    const resumeInput = document.getElementById("resume");
+    const jd = document.getElementById("jd").value.trim();
+    errorDiv.textContent = "";
+    resultDiv.style.display = "none";
+
+    if (!resumeInput.files[0]) {
+      errorDiv.textContent = "Please select a resume PDF.";
+      return;
+    }
+    if (jd.length < 20) {
+      errorDiv.textContent = "Please paste a job description (at least 20 characters).";
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append("resume", resumeInput.files[0]);
+    formData.append("jobDescription", jd);
+
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Analyzing...";
+
+    try {
+      const res = await fetch(API_URL, { method: "POST", body: formData });
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(data.error || "Something went wrong");
+      }
+
+      renderResult(data.analysis);
+    } catch (err) {
+      errorDiv.textContent = err.message;
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = "Analyze Resume";
+    }
+  });
+
+  function renderResult(analysis) {
+    document.getElementById("scoreVal").textContent = analysis.matchScore + "% Match";
+    document.getElementById("summaryText").textContent = analysis.summary;
+
+    const matchedDiv = document.getElementById("matchedKeywords");
+    matchedDiv.innerHTML = analysis.matchedKeywords
+      .map((k) => `<span class="tag matched">${escapeHtml(k)}</span>`)
+      .join("");
+
+    const missingDiv = document.getElementById("missingKeywords");
+    missingDiv.innerHTML = analysis.missingKeywords
+      .map((k) => `<span class="tag missing">${escapeHtml(k)}</span>`)
+      .join("");
+
+    document.getElementById("strengthsList").innerHTML = analysis.strengths
+      .map((s) => `<li>${escapeHtml(s)}</li>`)
+      .join("");
+
+    document.getElementById("suggestionsList").innerHTML = analysis.suggestions
+      .map((s) => `<li>${escapeHtml(s)}</li>`)
+      .join("");
+
+    const atsHeader = document.getElementById("atsHeader");
+    const atsList = document.getElementById("atsList");
+    if (analysis.atsIssues && analysis.atsIssues.length > 0) {
+      atsHeader.style.display = "block";
+      atsList.innerHTML = analysis.atsIssues.map((s) => `<li>${escapeHtml(s)}</li>`).join("");
+    } else {
+      atsHeader.style.display = "none";
+      atsList.innerHTML = "";
+    }
+
+    document.getElementById("result").style.display = "block";
+  }
+
+  function escapeHtml(str) {
+    const div = document.createElement("div");
+    div.textContent = str;
+    return div.innerHTML;
+  }
+</script>
+</body>
+</html>
